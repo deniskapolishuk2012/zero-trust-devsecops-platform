@@ -172,13 +172,8 @@ Commit
   → Trivy           (image vulnerability quality gate — build-scan-sign.yml)
   → Syft            (SBOM generation — build-scan-sign.yml)
   → Cosign          (image signing + SBOM attestation — build-scan-sign.yml)
-  → Dependabot      (dependency/base-image/provider version PRs — dependabot.yml)
   → Deploy
 ```
-
-`Dependabot` runs on a weekly schedule across four ecosystems: the Flask
-app's `pip` requirements, the `Dockerfile` base image, Terraform provider/module
-versions, and the GitHub Actions used by these workflows themselves.
 
 ## Zero Trust principles applied
 
@@ -289,7 +284,7 @@ Two more demos, same pattern:
 |---|---|
 | Infrastructure as Code | Modular Terraform for AKS, ACR, Key Vault, networking and monitoring |
 | Identity | Entra ID, Azure RBAC, GitHub OIDC federation, AKS Workload Identity |
-| DevSecOps | GitHub Actions pipelines with Gitleaks, Checkov, Trivy, Syft, Cosign and Dependabot |
+| DevSecOps | GitHub Actions pipelines with Gitleaks, Checkov, Trivy, Syft and Cosign |
 | Kubernetes security | Kyverno admission control, image signature verification, NetworkPolicies, CIS checks with kube-bench |
 | Detection and response | Microsoft Sentinel, KQL analytics rules, Defender for Containers, MITRE ATT&CK mapping |
 
