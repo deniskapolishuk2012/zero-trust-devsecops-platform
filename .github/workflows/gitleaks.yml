@@ -6,7 +6,7 @@ name: Gitleaks (secret scanning)
 # required for the GitHub Action's default ruleset).
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
 
 permissions:

@@ -139,11 +139,11 @@ ACR `platform-app` repository: commit-SHA image tags (e.g. `e4574d46...`, `f189a
 
 1. **Foundation** — VNet, NSG, AKS, ACR, Key Vault ✅ (Terraform written)
 2. **Keyless CI/CD** — GitHub → Azure OIDC federation, AKS Workload Identity, Key Vault access ✅ (Terraform written)
-3. **Supply chain gates** — Checkov, Trivy, Quality Gates, SBOM, Cosign signing (CI workflows — not yet written)
+3. **Supply chain gates** — Checkov, Trivy, Quality Gates, SBOM, Cosign signing ✅ (CI workflows written)
 4. **Admission control** — Kyverno: VerifyImages, no `:latest` tags, no privileged containers, NetworkPolicies, namespace isolation ✅ (Terraform written)
 5. **Detection** — Defender for Containers, Sentinel, audit logs, analytics rules, KQL ✅ (Terraform written)
 6. **Compliance as Code** — CIS Benchmark via kube-bench ✅ (Terraform written)
-7. **Incident Response Demo** — simulate a privileged-container deploy attempt → Kyverno blocks it → Sentinel raises an incident → MITRE ATT&CK mapping walkthrough (demo runbook — not yet written)
+7. **Incident Response Demo** — simulate a privileged-container deploy attempt → Kyverno blocks it → Sentinel raises an incident → MITRE ATT&CK mapping walkthrough ✅ (demo runbook written)
 
 ## MITRE ATT&CK coverage
 
@@ -211,7 +211,6 @@ demo/
   workload-identity-demo/         namespace + ServiceAccount + Deployment for the demo workload
   network-policy-demo/            namespace-a + frontend/backend/attacker-pod + NetworkPolicy
 docs/
-  CONVERSATION_LOG.md             history of how this project came to be
   INCIDENT_RESPONSE_DEMO.md       Sprint 7 runbook — attack → block → audit → Sentinel → MITRE
   NETWORK_POLICY_DEMO.md          east-west Zero Trust demo — frontend reaches backend, attacker doesn't
   DEFENDER_ALERT_DEMO.md          Defender for Containers alert → Sentinel incident
@@ -284,15 +283,25 @@ Two more demos, same pattern:
   Containers alert flowing into the same Sentinel workspace as the Kyverno
   incidents above.
 
-## "Create → screenshot → destroy" — staying inside the trial budget
+## Skills demonstrated
 
-A few resources (ACR Premium, Defender) bill by the calendar day regardless of
-runtime, but most of the cost (AKS nodes, Load Balancer, Standard SLA tier) is
-per-second — so a short-lived session costs roughly **$2-5** instead of the
-**$300-450/month** a 24/7 cluster would run. Repeat as many times as you need:
+| Area | Hands-on experience in this project |
+|---|---|
+| Infrastructure as Code | Modular Terraform for AKS, ACR, Key Vault, networking and monitoring |
+| Identity | Entra ID, Azure RBAC, GitHub OIDC federation, AKS Workload Identity |
+| DevSecOps | GitHub Actions pipelines with Gitleaks, Checkov, Trivy, Syft, Cosign and Dependabot |
+| Kubernetes security | Kyverno admission control, image signature verification, NetworkPolicies, CIS checks with kube-bench |
+| Detection and response | Microsoft Sentinel, KQL analytics rules, Defender for Containers, MITRE ATT&CK mapping |
 
-```powershell
-.\scripts\powershell\Start-DemoEnvironment.ps1   # apply, configure kubectl, fire the Kyverno trigger, print checklist
-# ... work through docs/DEMO_CHECKLIST.md (~15-20 min) ...
-.\scripts\powershell\Stop-DemoEnvironment.ps1    # terraform destroy
-```
+## Certification coverage
+
+Exam topics that this project puts into practice:
+
+| Certification | Topics covered here |
+|---|---|
+| **AZ-104** Azure Administrator | Virtual networks, NSGs, RBAC, monitoring |
+| **AZ-500** Azure Security Engineer | Key Vault, ACR and AKS security, Defender for Containers, Sentinel |
+| **AZ-400** DevOps Engineer | CI/CD with GitHub Actions, IaC, security scanning, dependency management |
+| **SC-200** Security Operations Analyst | KQL, Sentinel analytics rules, incident investigation |
+| **SC-300** Identity and Access Administrator | Workload identities, federated credentials, least-privilege role assignments |
+| **CKS** Certified Kubernetes Security Specialist | Admission control, supply-chain security, network policies, CIS benchmarks, audit logs |
