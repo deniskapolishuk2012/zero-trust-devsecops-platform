@@ -67,7 +67,7 @@ AzureDiagnostics
 | extend StatusCode = toint(parse_json(log_s).responseStatus.code)
 | extend StatusMessage = tostring(parse_json(log_s).responseStatus.message)
 | extend User = tostring(parse_json(log_s).user.username)
-| where Verb == "create" and RequestURI has "/pods" and StatusCode == 403
+| where Verb == "create" and RequestURI has "/pods" and StatusCode == 400
 | project TimeGenerated, User, RequestURI, StatusMessage
 | order by TimeGenerated desc
 ```
@@ -75,7 +75,8 @@ AzureDiagnostics
 ## Step 4 — Watch the incident appear (Sentinel, Sprint 5)
 
 The scheduled analytics rule **`ZTP-Privileged-Container-Blocked`**
-(`modules/sentinel`) runs this exact query every 5 minutes. A hit raises an
+(`modules/sentinel`) runs a similar query every 5 minutes. Terraform deploys it
+disabled: enable it once audit logs have arrived. A hit then raises an
 incident in Microsoft Sentinel with:
 
 - **Severity:** High

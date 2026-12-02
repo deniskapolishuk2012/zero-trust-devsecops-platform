@@ -35,8 +35,7 @@ step 0 ran. While waiting:
 - [ ] **AKS OIDC issuer** — same blade, "Cluster configuration" — show the
       OIDC issuer URL and Workload Identity = Enabled.
 - [ ] **ACR** — portal → `rg-platform-ztp` → ACR resource → Overview: SKU =
-      Premium, Public network access = Disabled. Then **Policies**: Quarantine
-      + Retention enabled.
+      Premium. Then **Policies**: Retention enabled.
 - [ ] **Key Vault RBAC** — portal → `rg-security-ztp` → Key Vault →
       **Access control (IAM) → Role assignments**: the workload-identity
       user-assigned identity has **Key Vault Secrets User** — nothing more.
@@ -55,7 +54,8 @@ step 0 ran. While waiting:
       Shows the scheduled CIS `aks-1.0` benchmark job (Sprint 6 — compliance as
       code, doesn't need to have run yet).
 - [ ] **Sentinel rules configuration** — portal → Microsoft Sentinel →
-      `law-ztp` → **Analytics**: all three `ZTP-*` rules listed, enabled. Open
+      `law-ztp` → **Analytics**: all four `ZTP-*` rules listed. Terraform deploys them
+      disabled, so enable them once audit logs have arrived. Open
       `ZTP-Privileged-Container-Blocked` → show **Tactics/Techniques** =
       Privilege Escalation/Defense Evasion, T1610/T1611.
 

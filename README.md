@@ -16,20 +16,20 @@ graph TB
     subgraph sub["☁️ Azure Subscription"]
 
         subgraph rg_plat["📦 rg-platform-ztp"]
-            VNET["🌐 Hub VNet 10.10.0.0/16\nsubnet-aks · subnet-endpoints · subnet-mgmt\nNSG deny-by-default"]
-            ACR["📦 ACR Premium\nQuarantine · Content Trust\nPublic access disabled"]
+            VNET["🌐 Hub VNet 10.10.0.0/16\nsubnet-aks · subnet-endpoints · subnet-mgmt\nNSGs on AKS and endpoint subnets"]
+            ACR["📦 ACR Premium\nContent Trust · retention\nAdmin user disabled"]
             AKS["☸️ AKS\nAzure AD RBAC only · OIDC issuer\nWorkload Identity · Azure CNI + NetworkPolicy"]
         end
 
         subgraph rg_sec["📦 rg-security-ztp"]
-            KV["🔑 Key Vault\nRBAC auth · network ACL = AKS subnet only"]
+            KV["🔑 Key Vault\nRBAC auth · purge protection"]
             LAW["📋 Log Analytics\nlaw-ztp · 90d retention"]
             DFC["🔍 Defender for Containers"]
-            SEN["🛰️ Sentinel\nPrivileged-Container · Pod-Exec · ACR-Brute-Force rules\nMITRE ATT&CK mapped"]
+            SEN["🛰️ Sentinel\n4 analytics rules (deployed disabled)\nMITRE ATT&CK mapped"]
         end
 
         subgraph identity["🔐 Entra ID Federation — no stored secrets"]
-            GHOIDC["🤖 GitHub Actions OIDC\nfederated credential per branch/PR\nAcrPush + AKS RBAC Writer"]
+            GHOIDC["🤖 GitHub Actions OIDC\nfederated credential per branch/PR\nAcrPush + AKS RBAC Cluster Admin"]
             WI["🪪 Workload Identity\npod ServiceAccount ⇄ Entra token exchange\nKey Vault Secrets User"]
         end
 
@@ -52,8 +52,6 @@ graph TB
     ACR -- "audit logs" --> LAW
     KV -- "audit logs" --> LAW
     LAW -- "feeds" --> SEN
-    DFC -- "alerts" --> SEN
-    KB -- "compliance findings" --> LAW
 
     style rg_plat fill:#1a4a2a,color:#fff
     style rg_sec fill:#4a2a1a,color:#fff
@@ -67,24 +65,31 @@ The architecture above was deployed end-to-end on Azure (47 resources via
 `terraform apply`), exercised through both demo scenarios, and torn down to
 stay inside the trial budget. Screenshots below are from that live run.
 
+### Deployed resources
+
+| | |
+|---|---|
+| ![Platform resource group](docs/screenshots/Screenshot%202026-06-15%20202746.png) | `rg-platform-ztp`: registry, AKS cluster, workload identity, NSGs and hub VNet, tagged `managed_by: terraform`. |
+| ![AKS overview](docs/screenshots/Screenshot%202026-06-15%20202845.png) | `aks-ztp` running on the Standard tier with Azure CNI and 2 node pools. |
+
 ### Supply-chain CI/CD pipeline
 
 | | |
 |---|---|
-| ![build-scan-sign all green](docs/screenshots/cicd-build-scan-sign.png) | `build-scan-sign` workflow: **all 14 steps green** — OIDC login → build → Trivy scan → SARIF upload → push to ACR → SBOM (Syft/SPDX) → Cosign sign + attest SBOM. No client secret used anywhere. |
-| ![deploy all green](docs/screenshots/cicd-deploy.png) | `deploy` workflow (triggered automatically on build success): kubelogin with Azure RBAC (no local accounts) → `kubectl apply` → rollout confirmed. Kyverno **verified the Cosign signature** before admitting the pod. |
+| ![build-scan-sign all green](docs/screenshots/cicd-build-scan-sign.png) | `build-scan-sign` workflow: **all steps green** — OIDC login → build → Trivy scan → SARIF upload → push to ACR → SBOM (Syft/SPDX) → Cosign sign + attest SBOM. No client secret used anywhere. |
+| ![deploy all green](docs/screenshots/cicd-deploy.png) | `deploy` workflow (triggered automatically on build success): kubelogin with Azure RBAC (no local accounts) → `kubectl apply` → rollout confirmed. |
 
 ### Vulnerability scanning — results in GitHub Security
 
 ![Trivy code scanning](docs/screenshots/github-security-trivy.png)
 
-Trivy found 5 findings in `pip` and `flask` dependencies — **Medium/Low**, all unfixed upstream. Results surface directly in the GitHub Security tab (SARIF upload). The pipeline continues (`exit-code: 0` + `ignore-unfixed`) so known-unfixable CVEs don't block shipping; the findings are tracked and visible.
+Trivy found 5 **Medium/Low** findings in `pip` and `flask`. Results surface in the GitHub Security tab (SARIF upload). The scan is currently report-only (`exit-code: 0`): findings are visible but do not block the pipeline.
 
 ### Signed image in ACR
 
 ![ACR cosign signatures](docs/screenshots/acr-cosign-signatures.png)
 
-ACR `platform-app` repository: commit-SHA image tags (e.g. `e4574d46...`, `f189ad17...`) each have a corresponding `sha256-<digest>` OCI artifact — the **Cosign signature** stored alongside the image. Kyverno's `verify-image-signatures` ClusterPolicy checks this artifact at admission time and rejects any unsigned image.
+ACR `platform-app` repository: commit-SHA image tags (e.g. `e4574d46...`, `f189ad17...`) each have a corresponding `sha256-<digest>` OCI artifact — the **Cosign signature** stored alongside the image. When `cosign_public_key` is set, Kyverno's `verify-image-signatures` ClusterPolicy checks the signature at admission time and rejects unsigned images.
 
 ### Zero Trust workload identity — pod reads Key Vault secret
 
@@ -98,24 +103,24 @@ ACR `platform-app` repository: commit-SHA image tags (e.g. `e4574d46...`, `f189a
 | | |
 |---|---|
 | ![AKS security configuration](docs/screenshots/Screenshot%202026-06-15%20203236.png) | AKS cluster: **Microsoft Entra ID authentication with Azure RBAC**, "Kubernetes local accounts" disabled, OIDC issuer + Workload Identity enabled. |
-| ![Key Vault RBAC](docs/screenshots/Screenshot%202026-06-15%20203752.png) | Key Vault IAM: the workload's managed identity has exactly **Key Vault Secrets User** — nothing more. |
+| ![Key Vault RBAC](docs/screenshots/Screenshot%202026-06-15%20203752.png) | Key Vault IAM, filtered to this resource: the workload's managed identity holds **Key Vault Secrets User**. |
 | ![GitHub federated credentials](docs/screenshots/Screenshot%202026-06-15%20203849.png) | GitHub Actions app registration: **0 client secrets**, 2 OIDC federated credentials — CI/CD authenticates without storing any password. |
 
 ### Hardened platform
 
 | | |
 |---|---|
-| ![ACR overview](docs/screenshots/Screenshot%202026-06-15%20203419.png) | ACR Premium tier with quarantine + retention policies. |
-| ![ACR networking](docs/screenshots/Screenshot%202026-06-15%20203520.png) | ACR public network access **Disabled** — image pulls only via the AKS subnet. |
-| ![Defender for Containers](docs/screenshots/Screenshot%202026-06-15%20204054.png) | Microsoft Defender for Containers plan **On**, covering the registry and cluster. |
+| ![ACR overview](docs/screenshots/Screenshot%202026-06-15%20203419.png) | ACR on the Premium tier. |
+| ![ACR retention](docs/screenshots/Screenshot%202026-06-15%20203520.png) | ACR retention policy **Enabled** (30 days for untagged manifests). |
+| ![Defender for Containers](docs/screenshots/Screenshot%202026-06-15%20204054.png) | Microsoft Defender for Containers plan **On** (1 registry, 4 Kubernetes cores; monitoring coverage shown as Partial). |
 
 ### Detection — Kyverno denial → Sentinel incident, mapped to MITRE ATT&CK
 
 | | |
 |---|---|
-| ![Sentinel analytics rules](docs/screenshots/Screenshot%202026-06-15%20204315.png) | 4 custom Sentinel analytics rules, severities High/Medium. |
+| ![Sentinel analytics rules](docs/screenshots/Screenshot%202026-06-15%20204315.png) | 4 custom Sentinel analytics rules, severities High/Medium, enabled during the 15 June run. |
 | ![Sentinel rule detail](docs/screenshots/Screenshot%202026-06-15%20204436.png) | `ZTP-Privileged-Container-Blocked`: MITRE ATT&CK **T1610 / T1611**, 5-minute query frequency. |
-| ![Log Analytics KQL query](docs/screenshots/Screenshot%202026-06-15%20204605.png) | Raw audit trail: Kyverno denying `attacker-privileged-probe` for violating 9 Pod Security policies. |
+| ![Log Analytics KQL query](docs/screenshots/Screenshot%202026-06-15%20204605.png) | Raw audit trail: Kyverno denying `attacker-privileged-probe` for violating multiple Pod Security policies. |
 | ![Sentinel incident](docs/screenshots/Screenshot%202026-06-15%20204717.png) | The resulting **Sentinel incident** — Severity: High, Status: Active — created automatically. |
 
 ## Terraform Modules
@@ -123,15 +128,15 @@ ACR `platform-app` repository: commit-SHA image tags (e.g. `e4574d46...`, `f189a
 | Module | Sprint | Description |
 |---|---|---|
 | `governance` | 1 | `rg-platform-ztp` / `rg-security-ztp` resource groups with CanNotDelete locks |
-| `networking` | 1 | Hub VNet `10.10.0.0/16`, subnets for AKS / private endpoints / mgmt, deny-by-default NSGs |
-| `acr` | 1 | Premium ACR — quarantine policy, content trust, retention, no public access |
-| `key-vault` | 1 | RBAC-authorized Key Vault, purge protection, network ACL scoped to the AKS subnet |
+| `networking` | 1 | Hub VNet `10.10.0.0/16`, subnets for AKS / private endpoints / mgmt, deny-by-default inbound NSGs on the AKS and endpoint subnets |
+| `acr` | 1 | Premium ACR: content trust, retention, admin user disabled |
+| `key-vault` | 1 | RBAC-authorized Key Vault with purge protection and a seeded demo secret |
 | `aks` | 1 | AKS cluster — Entra ID + Azure RBAC only (`local_account_disabled`), OIDC issuer, workload identity, Azure CNI with network policy, separate system/user node pools, kubelet AcrPull |
-| `github-oidc` | 2 | `azuread_application` + federated credentials (branch + pull_request subjects) — GitHub Actions authenticates with no client secret; scoped to AcrPush + AKS RBAC Writer |
+| `github-oidc` | 2 | `azuread_application` + federated credentials (branch + pull_request subjects) — GitHub Actions authenticates with no client secret; roles: AcrPush, AKS Cluster User, AKS RBAC Cluster Admin |
 | `workload-identity` | 2 | User-assigned identity + federated credential bound to a Kubernetes ServiceAccount; Key Vault Secrets User role — pods exchange their projected token for an Entra ID token directly |
 | `monitoring` | 5 | Log Analytics workspace + diagnostic settings for AKS (`kube-audit-admin`, `guard`), ACR, and Key Vault |
 | `defender` | 5 | Defender for Containers plan + workspace association |
-| `sentinel` | 5 | Workspace onboarding + 4 KQL analytics rules mapped to MITRE ATT&CK: privileged-container-blocked (T1610/T1611), pod-exec-attempts (T1609), ACR-auth-failures (T1110), Key Vault secret enumeration (T1552) |
+| `sentinel` | 5 | Workspace onboarding + 4 KQL analytics rules (deployed disabled) mapped to MITRE ATT&CK: privileged-container-blocked (T1610/T1611), pod-exec-attempts (T1609), ACR-auth-failures (T1110), Key Vault secret enumeration (T1552) |
 | `kyverno` | 4 | Helm-installed Kyverno + baseline Pod Security "restricted" policies, plus custom ClusterPolicies: disallow `:latest` tags, Cosign signature verification, auto-generated default-deny NetworkPolicy per namespace |
 | `kube-bench` | 6 | Scheduled CronJob running the CIS `aks-1.0` benchmark against every node |
 
@@ -139,7 +144,7 @@ ACR `platform-app` repository: commit-SHA image tags (e.g. `e4574d46...`, `f189a
 
 1. **Foundation** — VNet, NSG, AKS, ACR, Key Vault ✅ (Terraform written)
 2. **Keyless CI/CD** — GitHub → Azure OIDC federation, AKS Workload Identity, Key Vault access ✅ (Terraform written)
-3. **Supply chain gates** — Checkov, Trivy, Quality Gates, SBOM, Cosign signing ✅ (CI workflows written)
+3. **Supply chain gates** — Checkov, Trivy, SBOM, Cosign signing ✅ (CI workflows written)
 4. **Admission control** — Kyverno: VerifyImages, no `:latest` tags, no privileged containers, NetworkPolicies, namespace isolation ✅ (Terraform written)
 5. **Detection** — Defender for Containers, Sentinel, audit logs, analytics rules, KQL ✅ (Terraform written)
 6. **Compliance as Code** — CIS Benchmark via kube-bench ✅ (Terraform written)
@@ -162,14 +167,15 @@ discussed in terms reviewers recognize:
 
 ## Continuous Security (Sprint 3+)
 
-Every push/PR runs through a layered set of free, open-source scanners before
-anything reaches ACR or the cluster:
+The workflows run a layered set of free, open-source tools. Gitleaks runs on
+pushes and pull requests, Checkov on Terraform changes, and the image steps on
+application changes:
 
 ```
 Commit
   → Gitleaks        (secret scanning — .github/workflows/gitleaks.yml)
   → Checkov         (IaC misconfiguration — terraform-ci.yml)
-  → Trivy           (image vulnerability quality gate — build-scan-sign.yml)
+  → Trivy           (image vulnerability scan, report-only — build-scan-sign.yml)
   → Syft            (SBOM generation — build-scan-sign.yml)
   → Cosign          (image signing + SBOM attestation — build-scan-sign.yml)
   → Deploy
@@ -182,14 +188,14 @@ Commit
   expire.
 - **No local cluster accounts**: `local_account_disabled = true` on AKS — every human and
   pipeline identity goes through Entra ID + Azure RBAC, scoped per-resource.
-- **Least privilege by construction**: kubelet gets `AcrPull` only, the CI identity gets
-  `AcrPush` + RBAC Writer only, workload identities get `Key Vault Secrets User` (read,
-  no list/manage) only.
-- **Deny by default**: NSGs deny inbound by default, Key Vault network ACLs allow only the
-  AKS subnet, Kyverno auto-generates a default-deny `NetworkPolicy` for every new namespace.
+- **Least privilege by construction**: kubelet gets `AcrPull` only, workload identities get
+  `Key Vault Secrets User` (read-only) only. The CI identity is broader than it should
+  be (see Known trade-offs).
+- **Deny by default**: NSGs on the AKS and endpoint subnets deny inbound by default, and
+  Kyverno auto-generates a default-deny `NetworkPolicy` for every new namespace.
 - **Verify explicitly, continuously**: Kyverno enforces image provenance (no `:latest`,
   Cosign signatures) at admission time; kube-bench re-checks CIS compliance on a schedule;
-  Sentinel correlates audit logs into MITRE-mapped incidents in near real time.
+  Sentinel rules turn audit logs into MITRE-mapped incidents once enabled.
 
 ## Repo layout
 
@@ -198,7 +204,7 @@ terraform/    root wiring — init/plan/apply lives here
 modules/      one module per concern (see table above)
 .github/workflows/
   terraform-ci.yml      fmt · validate · tflint · Checkov on every PR touching Terraform
-  build-scan-sign.yml   build → Trivy quality gate → Syft SBOM → Cosign sign + attest
+  build-scan-sign.yml   build → Trivy scan → Syft SBOM → Cosign sign + attest
   deploy.yml            OIDC login → kubelogin → kubectl apply (runs after a successful build)
 app/          minimal Flask demo workload — proves the workload-identity → Key Vault chain
 demo/
@@ -277,6 +283,23 @@ Two more demos, same pattern:
 - [docs/DEFENDER_ALERT_DEMO.md](docs/DEFENDER_ALERT_DEMO.md) — Defender for
   Containers alert flowing into the same Sentinel workspace as the Kyverno
   incidents above.
+
+## Known trade-offs
+
+Choices made to get a short-lived lab deploying cleanly, and what I would change for
+production:
+
+| Current code | Why | Production change |
+|---|---|---|
+| ACR public network access enabled | GitHub-hosted runners push images | Private endpoint + self-hosted runners |
+| ACR quarantine disabled | It blocked Cosign signing | Add a release step after scanning and signing |
+| Key Vault public access, network default `Allow` | Terraform runner and pods need to reach it; RBAC is the only boundary | Private endpoint, default `Deny` |
+| Sentinel rules `enabled = false` | Query validation fails on a new, empty workspace | Enable once audit logs arrive |
+| CI identity has AKS RBAC Cluster Admin | The deploy workflow creates a namespace | Pre-create it and scope the role to the namespace |
+| Trivy `exit-code: 0` | Keeps the demo pipeline moving | Fail on fixable High/Critical findings |
+
+The Sentinel screenshots above were taken on 15 June 2026, with the rules enabled. The
+code was changed afterwards.
 
 ## Skills demonstrated
 
